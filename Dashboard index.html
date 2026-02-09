@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Navigant | Live Web Dashboard (No PowerBI / No SharePoint page)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Chart.js & SheetJS -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root { --bg:#0f172a; --panel:#111827; --ink:#e5e7eb; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,Roboto,system-ui,Arial;background:var(--bg);color:var(--ink)}
+  header{padding:14px 18px;background:#0b1220;border-bottom:1px solid #1f2937;display:flex;gap:12px;align-items:center;justify-content:space-between}
+  h1{margin:0;font-size:16px;font-weight:600}
+  .btn{background:#2563eb;color:#fff;border:none;padding:8px 14px;border-radius:6px;cursor:pointer}
+  .wrap{padding:14px}
+  .grid{display:grid;gap:14px}
+  .g-3{grid-template-columns:repeat(3,1fr)}
+  .g-2{grid-template-columns:repeat(2,1fr)}
+  .panel{background:var(--panel);border:1px solid #1f2937;border-radius:10px;padding:12px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .kpi{background:#0c1426;border:1px solid #1f2937;border-radius:10px;padding:12px}
+  .kpi h3{margin:0 0 4px 0;font-size:12px;color:var(--muted);font-weight:500}
+  .kpi .v{font-size:22px;font-weight:700}
+  .flex{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  label{font-size:12px;color:var(--muted)}
+  select{background:#0c1426;color:#e5e7eb;border:1px solid #1f2937;border-radius:6px;padding:6px 8px}
+  .small{font-size:12px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border-bottom:1px solid #1f2937;padding:8px}
+  th{color:#9ca3af;text-align:left}
+  canvas{max-height:340px}
+  .debug{white-space:pre-wrap;background:#0b1220;border:1px dashed #334155;border-radius:8px;padding:10px;font:12px/1.4 monospace;color:#cbd5e1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Navigant | Tata Master – Live Web Dashboard</h1>
+  <div class="flex">
+    <button id="btnLoad" class="btn">Load / Refresh</button>
+    <label class="small">Auto‑refresh</label>
+    <select id="slAuto">
+      <option value="0">Off</option>
+      <option value="60000">Every 1 min</option>
+      <option value="300000">Every 5 min</option>
+      <option value="900000">Every 15 min</option>
+    </select>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- Debug -->
+  <div class="panel"><strong class="small">Debug</strong><div id="dbg" class="debug">Ready.</div></div>
+
+  <!-- Global slicers -->
+  <div class="panel" style="margin-top:14px">
+    <div class="flex">
+      <div><label>Filter by Source</label><br/><select id="slSource"><option value="">All</option></select></div>
+      <div><label>Filter by Funnel Category</label><br/><select id="slFunnelCat"><option value="">All</option></select></div>
+      <div><label>Filter by Month (Leads)</label><br/><select id="slMonth"><option value="">All</option></select></div>
+    </div>
+  </div>
+
+  <!-- Sales Funnel -->
+  <div class="grid g-3" style="margin-top:14px">
+    <div class="panel">
+      <h3>Sales Funnel – KPIs</h3>
+      <div class="kpis">
+        <div class="kpi"><h3>Total Leads</h3><div class="v" id="sfTotalLeads">–</div></div>
+        <div class="kpi"><h3>Total MRC</h3><div class="v" id="sfTotalMrc">–</div></div>
+        <div class="kpi"><h3>Hot</h3><div class="v" id="sfHot">–</div></div>
+        <div class="kpi"><h3>Warm</h3><div class="v" id="sfWarm">–</div></div>
+      </div>
+      <div class="small">Fields used: Lead Source, Category, MRC (sheet: “Sales Funnel”).</div>
+    </div>
+    <div class="panel"><h3>Source‑wise Leads</h3><canvas id="chSource"></canvas></div>
+    <div class="panel"><h3>Category‑wise (Funnel)</h3><canvas id="chFunnelCat"></canvas></div>
+  </div>
+
+  <!-- Leads Overview -->
+  <div class="grid g-2" style="margin-top:14px">
+    <div class="panel">
+      <h3>Leads – Category Breakup</h3>
+      <div class="kpis">
+        <div class="kpi"><h3>Total Leads</h3><div class="v" id="ldTotal">–</div></div>
+        <div class="kpi"><h3>Hot</h3><div class="v" id="ldHot">–</div></div>
+        <div class="kpi"><h3>Warm</h3><div class="v" id="ldWarm">–</div></div>
+        <div class="kpi"><h3>Cold</h3><div class="v" id="ldCold">–</div></div>
+      </div>
+      <canvas id="chLeadCategory" style="margin-top:10px"></canvas>
+      <div class="small">Fields used: Lead Cateory (sic) / Lead Category, Date/Month (sheet: “Leads”).</div>
+    </div>
+    <div class="panel">
+      <h3>Leads – Status Breakup</h3>
+      <div class="kpis">
+        <div class="kpi"><h3>Active</h3><div class="v" id="ldActive">–</div></div>
+        <div class="kpi"><h3>Closed</h3><div class="v" id="ldClosed">–</div></div>
+        <div class="kpi"><h3>Dropped</h3><div class="v" id="ldDropped">–</div></div>
+        <div class="kpi"><h3>Other</h3><div class="v" id="ldOther">–</div></div>
+      </div>
+      <canvas id="chLeadStatus" style="margin-top:10px"></canvas>
+      <div class="small">Field used: Lead Status (sheet: “Leads”).</div>
+    </div>
+  </div>
+
+  <!-- Manpower -->
+  <div class="grid g-3" style="margin-top:14px">
+    <div class="panel">
+      <h3>Manpower – KPIs</h3>
+      <div class="kpis">
+        <div class="kpi"><h3>Total</h3><div class="v" id="mpTotal">–</div></div>
+        <div class="kpi"><h3>Active</h3><div class="v" id="mpActive">–</div></div>
+        <div class="kpi"><h3>Present</h3><div class="v" id="mpPresent">–</div></div>
+        <div class="kpi"><h3>Absent</h3><div class="v" id="mpAbsent">–</div></div>
+      </div>
+      <div class="small">Fields used: Status, Attendance (sheet: “Manpower”).</div>
+    </div>
+    <div class="panel"><h3>Attendance Today</h3><canvas id="chAttendance"></canvas></div>
+    <div class="panel">
+      <h3>Team (compact)</h3>
+      <div style="max-height:320px;overflow:auto">
+        <table id="tblManpower"><thead><tr><th>Employee</th><th>Dept</th><th>Role</th><th>Status</th><th>Attendance</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/*** 1) CONFIG — your link (I will force download mode automatically) ***/
+const RAW_LINK = "https://naviganttech-my.sharepoint.com/:x:/g/personal/gulzar_khan_navigant_in/IQDznRr2YxgmSZwdM0KapXOXAbDvfKnPo7muEY8GNu-VGe8?e=wCEs8v";
+
+/*** Auto-add download=1 to avoid preview pages ***/
+function toDownloadURL(url){
+  // If it's already a download.aspx?share=... we keep it.
+  // Otherwise, add ?download=1 or &download=1 depending on existing query string.
+  if (/download\.aspx\?share=/i.test(url)) return url;
+  if (url.includes("?")) return url + "&download=1";
+  return url + "?download=1";
+}
+const DIRECT_DOWNLOAD_URL = toDownloadURL(RAW_LINK);
+
+/*** 2) Helpers ***/
+const dbg = (...m)=>{ const el=document.getElementById('dbg'); el.textContent += "\\n" + m.join(' '); console.log(...m); };
+const norm = s => String(s ?? "").trim();
+const toNum = v => (v==null || v==="") ? 0 : (isNaN(+v) ? 0 : +v);
+const monthFromDate = v => { try{ const d=new Date(v); if(!isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}` }catch(e){} return "" };
+function groupCount(items, keyFn){ const m=new Map(); for(const it of items){ const k=keyFn(it); m.set(k,(m.get(k)||0)+1) } return [...m.entries()].map(([k,v])=>({key:k||"Unknown", value:v})) }
+let autoTimer=null;
+
+/*** 3) Charts ***/
+let chSource, chFunnelCat, chLeadCategory, chLeadStatus, chAttendance;
+function mkBar(ctx, labels, data, color="#60a5fa"){
+  return new Chart(ctx, { type:"bar", data:{labels, datasets:[{label:"Count", data, backgroundColor:color}]},
+    options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
+}
+function mkDonut(ctx, labels, data, colors){
+  return new Chart(ctx, { type:"doughnut", data:{labels, datasets:[{data, backgroundColor:colors}]},
+    options:{responsive:true,plugins:{legend:{position:'bottom'}}}});
+}
+
+/*** 4) State ***/
+const state = { sf:[], leads:[], mp:[], filters:{source:"", funnelCat:"", month:""} };
+function fillSelect(id, values){
+  const el = document.getElementById(id);
+  el.innerHTML = `<option value="">All</option>` + [...values].sort().map(v=>`<option>${v}</option>`).join("");
+}
+
+/*** 5) Render ***/
+function render(){
+  const {source, funnelCat, month} = state.filters;
+
+  // Sales Funnel
+  const sfF = state.sf.filter(r =>
+    (!source || norm(r["Lead Source"])===source) &&
+    (!funnelCat || norm(r["Category"])===funnelCat)
+  );
+  document.getElementById('sfTotalLeads').textContent = sfF.length.toLocaleString();
+  const mrc = sfF.reduce((a,b)=>a+toNum(b["MRC"]),0);
+  document.getElementById('sfTotalMrc').textContent = "₹ " + mrc.toLocaleString();
+  const hotCnt  = sfF.filter(r => norm(r["Category"]).toLowerCase()==="hot").length;
+  const warmCnt = sfF.filter(r => norm(r["Category"]).toLowerCase()==="warm").length;
+  document.getElementById('sfHot').textContent  = hotCnt.toLocaleString();
+  document.getElementById('sfWarm').textContent = warmCnt.toLocaleString();
+
+  const src = groupCount(sfF, r=>norm(r["Lead Source"]));
+  if (chSource) chSource.destroy(); 
+  chSource = mkBar(document.getElementById('chSource'), src.map(x=>x.key), src.map(x=>x.value), "#86efac");
+
+  const cat = groupCount(sfF, r=>norm(r["Category"]));
+  if (chFunnelCat) chFunnelCat.destroy();
+  chFunnelCat = mkDonut(document.getElementById('chFunnelCat'),
+                        cat.map(x=>x.key), cat.map(x=>x.value),
+                        ["#ef4444","#f59e0b","#3b82f6","#10b981","#9ca3af","#a78bfa"]);
+
+  // Leads (sheet may be named "Leads" OR "Lead" → we normalized during load)
+  const leadsF = state.leads.filter(r =>
+    (!source || norm(r["Source"])===source) &&
+    (!month || monthFromDate(r["Date"])===month)
+  );
+  document.getElementById('ldTotal').textContent = leadsF.length.toLocaleString();
+
+  const catMap = groupCount(leadsF, r=>norm(r["Lead Cateory"] || r["Lead Category"]).toLowerCase());
+  const hotL  = catMap.find(x=>x.key==="hot")?.value || 0;
+  const warmL = catMap.find(x=>x.key==="warm")?.value || 0;
+  const coldL = catMap.find(x=>x.key==="cold")?.value || 0;
+  document.getElementById('ldHot').textContent = hotL.toLocaleString();
+  document.getElementById('ldWarm').textContent = warmL.toLocaleString();
+  document.getElementById('ldCold').textContent = coldL.toLocaleString();
+
+  if (chLeadCategory) chLeadCategory.destroy();
+  chLeadCategory = mkBar(document.getElementById('chLeadCategory'), ["Hot","Warm","Cold","Other"],
+                         [hotL,warmL,coldL, Math.max(0, leadsF.length - hotL - warmL - coldL)], "#fbbf24");
+
+  const stMap = groupCount(leadsF, r=>norm(r["Lead Status"]).toLowerCase());
+  const active = stMap.find(x=>x.key==="active")?.value || 0;
+  const closed = stMap.find(x=>x.key==="closed")?.value || 0;
+  const dropped= stMap.find(x=>x.key==="dropped")?.value|| 0;
+  const other  = Math.max(0, leadsF.length - active - closed - dropped);
+  document.getElementById('ldActive').textContent  = active.toLocaleString();
+  document.getElementById('ldClosed').textContent  = closed.toLocaleString();
+  document.getElementById('ldDropped').textContent = dropped.toLocaleString();
+  document.getElementById('ldOther').textContent   = other.toLocaleString();
+
+  if (chLeadStatus) chLeadStatus.destroy();
+  chLeadStatus = mkDonut(document.getElementById('chLeadStatus'),
+                         ["Active","Closed","Dropped","Other"],
+                         [active,closed,dropped,other],
+                         ["#22c55e","#10b981","#9ca3af","#a78bfa"]);
+
+  // Manpower
+  const total   = state.mp.length;
+  const activeM = state.mp.filter(r => norm(r["Status"]).toLowerCase()==="active").length;
+  const present = state.mp.filter(r => norm(r["Attendance"]).toLowerCase()==="present").length;
+  const absent  = Math.max(0, total - present);
+  document.getElementById('mpTotal').textContent   = total.toLocaleString();
+  document.getElementById('mpActive').textContent  = activeM.toLocaleString();
+  document.getElementById('mpPresent').textContent = present.toLocaleString();
+  document.getElementById('mpAbsent').textContent  = absent.toLocaleString();
+  if (chAttendance) chAttendance.destroy();
+  chAttendance = mkDonut(document.getElementById('chAttendance'), ["Present","Absent"], [present,absent],
+                         ["#22c55e","#ef4444"]);
+
+  // Manpower table
+  const tb = document.querySelector("#tblManpower tbody");
+  tb.innerHTML = "";
+  state.mp.forEach(r=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${norm(r["Employee Name"])}</td>
+                    <td>${norm(r["Department"])}</td>
+                    <td>${norm(r["Role/Position"])}</td>
+                    <td>${norm(r["Status"])}</td>
+                    <td>${norm(r["Attendance"])}</td>`;
+    tb.appendChild(tr);
+  });
+}
+
+/*** 6) Fetch & load workbook ***/
+async function fetchArrayBuffer(url){
+  try{
+    dbg("Fetching:", url.slice(0,120)+"...");
+    const resp = await fetch(url);
+    dbg("HTTP", resp.status, resp.statusText);
+    if (!resp.ok) {
+      if (resp.status===401 || resp.status===403) {
+        throw new Error("The Excel link requires sign‑in. Open the link, click **Share** → choose **Anyone with the link can view**, copy the new link, and paste it back here.");
+      }
+      throw new Error(`HTTP ${resp.status} – ${resp.statusText}`);
+    }
+    return await resp.arrayBuffer();
+  }catch(err){
+    throw err;
+  }
+}
+function readSheet(wb, names){
+  // Try multiple possible sheet names; return first that exists.
+  for (const n of names){
+    const ws = wb.Sheets[n];
+    if (ws) return XLSX.utils.sheet_to_json(ws, { defval:"", raw:true });
+  }
+  dbg("Missing sheets:", names.join(" / "));
+  return [];
+}
+async function loadAll(){
+  const btn = document.getElementById('btnLoad'); btn.disabled = true;
+  try{
+    const buf = await fetchArrayBuffer(DIRECT_DOWNLOAD_URL);
+    dbg("Downloaded bytes:", (buf.byteLength||0));
+
+    const wb = XLSX.read(new Uint8Array(buf), { type:'array' });
+
+    // Accept common variations just in case: "Sales Funnel" / "SalesFunnel"
+    const sf     = readSheet(wb, ["Sales Funnel","SalesFunnel"]);
+    // Your file sometimes names it "Leads" or "Lead"
+    const leads  = readSheet(wb, ["Leads","Lead"]);
+    const mp     = readSheet(wb, ["Manpower","Man Power"]);
+
+    if (!sf.length && !leads.length && !mp.length) {
+      throw new Error("No rows found. Ensure the link downloads the .xlsx and sheets are named Sales Funnel / Leads(or Lead) / Manpower.");
+    }
+
+    state.sf    = sf.filter(r => norm(r["Company Name"])!=="");
+    state.leads = leads.filter(r => norm(r["Company Name"])!=="");
+    state.mp    = mp.filter(r => norm(r["Employee Name"])!=="");
+
+    // Fill slicers
+    const srcSet = new Set(state.sf.map(r=>norm(r["Lead Source"])).filter(Boolean));
+    const catSet = new Set(state.sf.map(r=>norm(r["Category"])).filter(Boolean));
+    const monSet = new Set(state.leads.map(r=> monthFromDate(r["Date"]) || norm(r["Month"]) ).filter(Boolean));
+    const fillSel = (id, set) => {
+      const el = document.getElementById(id);
+      el.innerHTML = `<option value="">All</option>` + [...set].sort().map(v=>`<option>${v}</option>`).join("");
+    };
+    fillSel('slSource', srcSet); fillSel('slFunnelCat', catSet); fillSel('slMonth', monSet);
+
+    render();
+    dbg("Render complete.");
+  }catch(e){
+    dbg("ERROR:", e.message);
+    alert("Load failed: " + e.message + "\\nOpen the Debug panel for details.");
+    console.error(e);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+/*** 7) Wire events ***/
+document.getElementById('btnLoad').addEventListener('click', loadAll);
+document.getElementById('slSource').addEventListener('change', e => { state.filters.source = e.target.value; render(); });
+document.getElementById('slFunnelCat').addEventListener('change', e => { state.filters.funnelCat = e.target.value; render(); });
+document.getElementById('slMonth').addEventListener('change', e => { state.filters.month = e.target.value; render(); });
+document.getElementById('slAuto').addEventListener('change', e=>{
+  if (autoTimer) { clearInterval(autoTimer); autoTimer=null; }
+  const ms = +e.target.value;
+  if (ms>0){ autoTimer = setInterval(loadAll, ms); }
+});
+</script>
+</body>
+</html>
